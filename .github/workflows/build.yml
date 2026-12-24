@@ -30,7 +30,6 @@ jobs:
             platform: ARM64
 
     env:
-      SOLUTION_FILE_PATH: ShareX.sln
       ASSEMBLY_INFO_PATH: Directory.Build.props
       FFMPEG_VERSION: "9.1"
 
@@ -62,16 +61,13 @@ jobs:
           echo $version
           echo "APP_VERSION=$version" >> $env:GITHUB_ENV
 
+      # The parent workflow builds and tests the RID-free test projects.
+      # Package only the application and setup project here.
       - name: Restore NuGet packages
-        run: |
-          dotnet restore --runtime "${{ env.RUNTIME_ID }}" "${{ env.SOLUTION_FILE_PATH }}"
-          if ("${{ matrix.platform }}" -eq "ARM64") {
-            # ShareX.Setup always builds as x64, so restore win-x64 packages too
-            dotnet restore --runtime "win-x64" "ShareX.Setup\ShareX.Setup.csproj"
-          }
+        run: dotnet restore "ShareX\ShareX.csproj" -p:Configuration="${{ matrix.configuration }}" -p:Platform="${{ matrix.platform }}" -p:SelfContained=true
 
       - name: Build
-        run: dotnet build --no-restore --configuration "${{ matrix.configuration }}" -p:Platform="${{ matrix.platform }}" --self-contained true /m "${{ env.SOLUTION_FILE_PATH }}"
+        run: dotnet build --no-restore --configuration "${{ matrix.configuration }}" -p:Platform="${{ matrix.platform }}" --self-contained true /m "ShareX\ShareX.csproj"
 
       - name: Publish
         # Publishes into the build output so ReadyToRun precompiles the assemblies that get packaged
@@ -94,9 +90,8 @@ jobs:
           Copy-Item -LiteralPath $ffmpegPath.FullName -Destination $destinationPath -Force
 
       - name: Build Setup (x64)
-        if: matrix.platform == 'ARM64'
         run: |
-          # Build ShareX.Setup and its dependencies for x64 since it can't run as ARM64 on CI
+          # The setup tool runs on the x64 CI host for both package architectures.
           dotnet build --configuration "${{ matrix.configuration }}" -p:Platform="x64" --self-contained true "ShareX.Setup\ShareX.Setup.csproj"
 
       - name: Setup
