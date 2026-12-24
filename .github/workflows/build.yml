@@ -1,26 +1,17 @@
-name: Build ShareX
+name: Build Windows artifacts
 
+# Called by the Cross-platform workflow after its pinned Avalonia packages have been built.
+# Keep this reusable workflow artifact-only; never publish to the regular ShareX DevBuilds repository.
 on:
-  push:
-    branches:
-      - "**"
-    tags:
-      - "v[0-9]+.[0-9]+.[0-9]+"
-    paths-ignore:
-      - "**/*.md"
-      - "**/*.gitignore"
-      - "**/*.gitattributes"
+  workflow_call:
+
+permissions:
+  contents: read
 
 jobs:
   build:
     name: Build
     runs-on: windows-latest
-    environment: release
-
-    permissions:
-      contents: read
-      id-token: write
-
     strategy:
       fail-fast: false
       matrix:
@@ -39,16 +30,15 @@ jobs:
             platform: ARM64
 
     env:
-      SOLUTION_FILE_PATH: ShareX.sln
-      ASSEMBLY_INFO_PATH: Directory.build.props
+      ASSEMBLY_INFO_PATH: Directory.Build.props
       FFMPEG_VERSION: "9.1"
-
-    outputs:
-      APP_VERSION: ${{ env.APP_VERSION }}
 
     steps:
       - name: Checkout
         uses: actions/checkout@v6
+
+      - name: Avalonia packages
+        uses: ./.github/actions/avalonia-packages
 
       - name: Setup .NET
         uses: actions/setup-dotnet@v5
@@ -67,48 +57,20 @@ jobs:
           $pattern = '<Version>([0-9]+(?:\.[0-9]+){1,3})</Version>'
           $match = [regex]::Match($content, $pattern)
           $version = $match.Groups[1].Value
-          if ($env:GITHUB_REF -eq "refs/heads/develop") {
-            $version = "$version.$env:GITHUB_RUN_NUMBER"
-            $content = [regex]::Replace($content, $pattern, "<Version>$version</Version>")
-            Set-Content -Path "${{ env.ASSEMBLY_INFO_PATH }}" -Value "$content" -NoNewline
-          }
+          if (-not $match.Success) { throw "No application version in $env:ASSEMBLY_INFO_PATH" }
           echo $version
           echo "APP_VERSION=$version" >> $env:GITHUB_ENV
 
-      - name: Disable Dev flag
-        if: github.ref == 'refs/heads/master' || startsWith(github.ref, 'refs/tags/v')
-        run: |
-          $path = "ShareX\Infrastructure\ApplicationInfo.cs"
-          $content = [System.IO.File]::ReadAllText($path)
-          $pattern = 'internal const bool Dev = (true|false);'
-          if (-not [regex]::IsMatch($content, $pattern)) {
-            throw "Dev flag was not found in $path."
-          }
-          $content = [regex]::Replace($content, $pattern, 'internal const bool Dev = false;')
-          [System.IO.File]::WriteAllText($path, $content, [System.Text.UTF8Encoding]::new($false))
-
-      - name: Create API keys file
-        env:
-          API_KEYS: ${{ secrets.API_KEYS }}
-        if: env.API_KEYS != ''
-        working-directory: ${{ env.GITHUB_WORKSPACE }}
-        run: |
-          $path = "ShareX.UploadersLib\APIKeys\APIKeysLocal.cs"
-          [System.IO.File]::WriteAllText($path, $env:API_KEYS, [System.Text.UTF8Encoding]::new($false))
-
+      # The parent workflow builds and tests the RID-free test projects.
+      # Package only the application and setup project here.
       - name: Restore NuGet packages
-        run: |
-          dotnet restore --runtime "${{ env.RUNTIME_ID }}" "${{ env.SOLUTION_FILE_PATH }}"
-          if ("${{ matrix.platform }}" -eq "ARM64") {
-            # ShareX.Setup always builds as x64, so restore win-x64 packages too
-            dotnet restore --runtime "win-x64" "ShareX.Setup\ShareX.Setup.csproj"
-          }
+        run: dotnet restore "ShareX\ShareX.csproj" -p:Configuration="${{ matrix.configuration }}" -p:Platform="${{ matrix.platform }}" -p:SelfContained=true
 
       - name: Build
-        run: dotnet build --no-restore --configuration "${{ matrix.configuration }}" -p:Platform="${{ matrix.platform }}" --self-contained true /m "${{ env.SOLUTION_FILE_PATH }}"
+        run: dotnet build --no-restore --configuration "${{ matrix.configuration }}" -p:Platform="${{ matrix.platform }}" --self-contained true /m "ShareX\ShareX.csproj"
 
       - name: Publish
-        # Publishes into the build output so ReadyToRun precompiles the assemblies that get packaged and signed
+        # Publishes into the build output so ReadyToRun precompiles the assemblies that get packaged
         if: matrix.configuration == 'Release' || matrix.configuration == 'Steam' || matrix.configuration == 'MicrosoftStore'
         run: dotnet publish --no-build --configuration "${{ matrix.configuration }}" -p:Platform="${{ matrix.platform }}" --self-contained true -o "ShareX\bin\${{ matrix.configuration }}\${{ env.RUNTIME_ID }}" "ShareX\ShareX.csproj"
 
@@ -127,84 +89,20 @@ jobs:
           $destinationPath = "${{ github.workspace }}\ShareX\bin\${{ matrix.configuration }}\${{ env.RUNTIME_ID }}\ffmpeg.exe"
           Copy-Item -LiteralPath $ffmpegPath.FullName -Destination $destinationPath -Force
 
-      - name: Azure login
-        if: >-
-          (github.ref == 'refs/heads/develop' && matrix.configuration == 'Release') ||
-          (startsWith(github.ref, 'refs/tags/v') &&
-          (matrix.configuration == 'Release' || matrix.configuration == 'Steam' || matrix.configuration == 'MicrosoftStore'))
-        uses: azure/login@v3
-        with:
-          client-id: ${{ secrets.AZURE_CLIENT_ID }}
-          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
-          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
-
-      - name: Sign ShareX binaries
-        if: >-
-          (github.ref == 'refs/heads/develop' && matrix.configuration == 'Release') ||
-          (startsWith(github.ref, 'refs/tags/v') &&
-          (matrix.configuration == 'Release' || matrix.configuration == 'Steam' || matrix.configuration == 'MicrosoftStore'))
-        uses: azure/artifact-signing-action@v2
-        with:
-          endpoint: ${{ vars.SIGNING_ENDPOINT }}
-          signing-account-name: ${{ vars.SIGNING_ACCOUNT_NAME }}
-          certificate-profile-name: ${{ vars.CERTIFICATE_PROFILE_NAME }}
-          files-folder: ${{ github.workspace }}\ShareX\bin\${{ matrix.configuration }}\${{ env.RUNTIME_ID }}
-          files-folder-filter: ShareX*.exe,ShareX*.dll,ffmpeg.exe
-          file-digest: SHA256
-          timestamp-rfc3161: http://timestamp.acs.microsoft.com
-          timestamp-digest: SHA256
-
-      - name: Sign Avalonia binaries
-        if: >-
-          startsWith(github.ref, 'refs/tags/v') &&
-          (matrix.configuration == 'Release' || matrix.configuration == 'Steam' || matrix.configuration == 'MicrosoftStore')
-        uses: azure/artifact-signing-action@v2
-        with:
-          endpoint: ${{ vars.SIGNING_ENDPOINT }}
-          signing-account-name: ${{ vars.SIGNING_ACCOUNT_NAME }}
-          certificate-profile-name: ${{ vars.CERTIFICATE_PROFILE_NAME }}
-          files-folder: ${{ github.workspace }}\ShareX\bin\${{ matrix.configuration }}\${{ env.RUNTIME_ID }}
-          files-folder-filter: Avalonia*.dll
-          file-digest: SHA256
-          timestamp-rfc3161: http://timestamp.acs.microsoft.com
-          timestamp-digest: SHA256
-
-      - name: Sign Steam launcher
-        if: startsWith(github.ref, 'refs/tags/v') && matrix.configuration == 'Steam'
-        uses: azure/artifact-signing-action@v2
-        with:
-          endpoint: ${{ vars.SIGNING_ENDPOINT }}
-          signing-account-name: ${{ vars.SIGNING_ACCOUNT_NAME }}
-          certificate-profile-name: ${{ vars.CERTIFICATE_PROFILE_NAME }}
-          files: ${{ github.workspace }}\ShareX.Steam\bin\Steam\ShareX_Launcher.exe
-          file-digest: SHA256
-          timestamp-rfc3161: http://timestamp.acs.microsoft.com
-          timestamp-digest: SHA256
-
       - name: Build Setup (x64)
-        if: matrix.platform == 'ARM64'
         run: |
-          # Build ShareX.Setup and its dependencies for x64 since it can't run as ARM64 on CI
+          # The setup tool runs on the x64 CI host for both package architectures.
           dotnet build --configuration "${{ matrix.configuration }}" -p:Platform="x64" --self-contained true "ShareX.Setup\ShareX.Setup.csproj"
+
+      - name: Build Steam launcher
+        if: matrix.configuration == 'Steam'
+        # The legacy .NET Framework launcher is a separate x86 executable.
+        run: dotnet build --configuration Steam -p:Platform=x86 "ShareX.Steam\ShareX.Steam.csproj"
 
       - name: Setup
         working-directory: ${{ env.GITHUB_WORKSPACE }}
         run: |
           & "ShareX.Setup\bin\${{ matrix.configuration }}\win-x64\ShareX.Setup.exe" -silent -job "${{ matrix.configuration }}" -platform "${{ matrix.platform }}"
-
-      - name: Sign setup
-        if: >-
-          (github.ref == 'refs/heads/develop' || startsWith(github.ref, 'refs/tags/v')) &&
-          matrix.configuration == 'Release'
-        uses: azure/artifact-signing-action@v2
-        with:
-          endpoint: ${{ vars.SIGNING_ENDPOINT }}
-          signing-account-name: ${{ vars.SIGNING_ACCOUNT_NAME }}
-          certificate-profile-name: ${{ vars.CERTIFICATE_PROFILE_NAME }}
-          files: ${{ github.workspace }}\Output\ShareX-${{ env.APP_VERSION }}-setup-${{ env.PLATFORM }}.exe
-          file-digest: SHA256
-          timestamp-rfc3161: http://timestamp.acs.microsoft.com
-          timestamp-digest: SHA256
 
       - name: Upload artifact (Setup-x64)
         if: matrix.configuration == 'Release' && matrix.platform == 'x64'
@@ -212,6 +110,7 @@ jobs:
         with:
           name: Setup-x64
           path: Output\ShareX-${{ env.APP_VERSION }}-setup-${{ env.PLATFORM }}.exe
+          if-no-files-found: error
 
       - name: Upload artifact (Setup-ARM64)
         if: matrix.configuration == 'Release' && matrix.platform == 'ARM64'
@@ -219,6 +118,7 @@ jobs:
         with:
           name: Setup-ARM64
           path: Output\ShareX-${{ env.APP_VERSION }}-setup-${{ env.PLATFORM }}.exe
+          if-no-files-found: error
 
       - name: Upload artifact (Portable-x64)
         if: matrix.configuration == 'Release' && matrix.platform == 'x64'
@@ -226,6 +126,7 @@ jobs:
         with:
           name: Portable-x64
           path: Output\ShareX-${{ env.APP_VERSION }}-portable-${{ env.PLATFORM }}.zip
+          if-no-files-found: error
 
       - name: Upload artifact (Portable-ARM64)
         if: matrix.configuration == 'Release' && matrix.platform == 'ARM64'
@@ -233,6 +134,7 @@ jobs:
         with:
           name: Portable-ARM64
           path: Output\ShareX-${{ env.APP_VERSION }}-portable-${{ env.PLATFORM }}.zip
+          if-no-files-found: error
 
       - name: Upload artifact (Debug-x64)
         if: matrix.configuration == 'Debug' && matrix.platform == 'x64'
@@ -240,6 +142,7 @@ jobs:
         with:
           name: Debug-x64
           path: Output\ShareX-${{ env.APP_VERSION }}-debug-${{ env.PLATFORM }}.zip
+          if-no-files-found: error
 
       - name: Upload artifact (Debug-ARM64)
         if: matrix.configuration == 'Debug' && matrix.platform == 'ARM64'
@@ -247,6 +150,7 @@ jobs:
         with:
           name: Debug-ARM64
           path: Output\ShareX-${{ env.APP_VERSION }}-debug-${{ env.PLATFORM }}.zip
+          if-no-files-found: error
 
       - name: Upload artifact (Steam-x64)
         if: matrix.configuration == 'Steam' && matrix.platform == 'x64'
@@ -254,6 +158,7 @@ jobs:
         with:
           name: Steam-x64
           path: Output\ShareX-${{ env.APP_VERSION }}-Steam-${{ env.PLATFORM }}.zip
+          if-no-files-found: error
 
       - name: Upload artifact (Steam-ARM64)
         if: matrix.configuration == 'Steam' && matrix.platform == 'ARM64'
@@ -261,6 +166,7 @@ jobs:
         with:
           name: Steam-ARM64
           path: Output\ShareX-${{ env.APP_VERSION }}-Steam-${{ env.PLATFORM }}.zip
+          if-no-files-found: error
 
       - name: Upload artifact (MicrosoftStore-x64)
         if: matrix.configuration == 'MicrosoftStore' && matrix.platform == 'x64'
@@ -268,6 +174,7 @@ jobs:
         with:
           name: MicrosoftStore-x64
           path: Output\ShareX-${{ env.APP_VERSION }}-MicrosoftStore-${{ env.PLATFORM }}.appx
+          if-no-files-found: error
 
       - name: Upload artifact (MicrosoftStore-ARM64)
         if: matrix.configuration == 'MicrosoftStore' && matrix.platform == 'ARM64'
@@ -275,6 +182,7 @@ jobs:
         with:
           name: MicrosoftStore-ARM64
           path: Output\ShareX-${{ env.APP_VERSION }}-MicrosoftStore-${{ env.PLATFORM }}.appx
+          if-no-files-found: error
 
       - name: Upload artifact (MicrosoftStoreDebug-x64)
         if: matrix.configuration == 'MicrosoftStoreDebug' && matrix.platform == 'x64'
@@ -282,6 +190,7 @@ jobs:
         with:
           name: MicrosoftStoreDebug-x64
           path: Output\ShareX-${{ env.APP_VERSION }}-MicrosoftStore-debug-${{ env.PLATFORM }}.appx
+          if-no-files-found: error
 
       - name: Upload artifact (MicrosoftStoreDebug-ARM64)
         if: matrix.configuration == 'MicrosoftStoreDebug' && matrix.platform == 'ARM64'
@@ -289,158 +198,4 @@ jobs:
         with:
           name: MicrosoftStoreDebug-ARM64
           path: Output\ShareX-${{ env.APP_VERSION }}-MicrosoftStore-debug-${{ env.PLATFORM }}.appx
-
-  release:
-    name: Release
-    needs: build
-    if: github.ref == 'refs/heads/develop' || startsWith(github.ref, 'refs/tags/v')
-    runs-on: windows-latest
-
-    permissions:
-      contents: write
-
-    env:
-      REPO_DEV_BUILDS: ${{ github.repository_owner }}/DevBuilds
-      RELEASE_BODY_PATH: RELEASE_BODY.md
-      APP_VERSION: ${{ needs.build.outputs.APP_VERSION }}
-
-    steps:
-      - name: Download artifact (Setup-x64)
-        uses: actions/download-artifact@v8
-        with:
-          name: Setup-x64
-          path: Output
-
-      - name: Download artifact (Setup-ARM64)
-        if: github.ref == 'refs/heads/develop'
-        uses: actions/download-artifact@v8
-        with:
-          name: Setup-ARM64
-          path: Output
-
-      - name: Download artifact (Portable-x64)
-        uses: actions/download-artifact@v8
-        with:
-          name: Portable-x64
-          path: Output
-
-      - name: Download artifact (Portable-ARM64)
-        if: github.ref == 'refs/heads/develop'
-        uses: actions/download-artifact@v8
-        with:
-          name: Portable-ARM64
-          path: Output
-
-      - name: Download artifact (Debug-x64)
-        if: github.ref == 'refs/heads/develop'
-        uses: actions/download-artifact@v8
-        with:
-          name: Debug-x64
-          path: Output
-
-      - name: Download artifact (Debug-ARM64)
-        if: github.ref == 'refs/heads/develop'
-        uses: actions/download-artifact@v8
-        with:
-          name: Debug-ARM64
-          path: Output
-
-      - name: Download artifact (Steam-x64)
-        if: github.ref == 'refs/heads/develop'
-        uses: actions/download-artifact@v8
-        with:
-          name: Steam-x64
-          path: Output
-
-      # - name: Download artifact (Steam-ARM64)
-      #   if: github.ref == 'refs/heads/develop'
-      #   uses: actions/download-artifact@v8
-      #   with:
-      #     name: Steam-ARM64
-      #     path: Output
-
-      - name: Download artifact (MicrosoftStore-x64)
-        if: github.ref == 'refs/heads/develop'
-        uses: actions/download-artifact@v8
-        with:
-          name: MicrosoftStore-x64
-          path: Output
-
-      - name: Download artifact (MicrosoftStore-ARM64)
-        if: github.ref == 'refs/heads/develop'
-        uses: actions/download-artifact@v8
-        with:
-          name: MicrosoftStore-ARM64
-          path: Output
-
-      - name: Download artifact (MicrosoftStoreDebug-x64)
-        if: github.ref == 'refs/heads/develop'
-        uses: actions/download-artifact@v8
-        with:
-          name: MicrosoftStoreDebug-x64
-          path: Output
-
-      - name: Download artifact (MicrosoftStoreDebug-ARM64)
-        if: github.ref == 'refs/heads/develop'
-        uses: actions/download-artifact@v8
-        with:
-          name: MicrosoftStoreDebug-ARM64
-          path: Output
-
-      - name: Create release body file
-        run: |
-          $checksums = Get-ChildItem -Path "Output\" -Recurse -File
-            | Sort-Object -Property Name
-            | ForEach-Object { "| $($_.Name) | ``$((Get-FileHash $_.FullName -Algorithm SHA256).Hash)`` |" }
-            | Out-String
-          $output = "| File | SHA256 |`r`n| --- | --- |`r`n$($checksums.Trim())"
-          echo $output >> $env:GITHUB_STEP_SUMMARY
-          if ($env:GITHUB_REF.StartsWith("refs/tags/v")) {
-            $output = "**Changelog:** https://getsharex.com/changelog#$env:GITHUB_REF_NAME`r`n`r`n$output"
-          }
-          echo $output
-          Set-Content -Path "${{ env.RELEASE_BODY_PATH }}" -Value "$output" -NoNewline
-
-      - name: Release (Dev)
-        env:
-          CUSTOM_GITHUB_TOKEN: ${{ secrets.CUSTOM_GITHUB_TOKEN }}
-        if: env.CUSTOM_GITHUB_TOKEN != '' && env.REPO_DEV_BUILDS != '' && github.ref == 'refs/heads/develop'
-        uses: softprops/action-gh-release@v3
-        with:
-          repository: ${{ env.REPO_DEV_BUILDS }}
-          token: ${{ env.CUSTOM_GITHUB_TOKEN }}
-          tag_name: v${{ env.APP_VERSION }}
-          name: ShareX ${{ env.APP_VERSION }} Dev
-          body_path: ${{ env.RELEASE_BODY_PATH }}
-          draft: false
-          prerelease: false
-          files: |
-            Output/ShareX-${{ env.APP_VERSION }}-setup-x64.exe
-            # Output/ShareX-${{ env.APP_VERSION }}-setup-arm64.exe
-            Output/ShareX-${{ env.APP_VERSION }}-portable-x64.zip
-            # Output/ShareX-${{ env.APP_VERSION }}-portable-arm64.zip
-            Output/ShareX-${{ env.APP_VERSION }}-debug-x64.zip
-            Output/ShareX-${{ env.APP_VERSION }}-debug-arm64.zip
-            Output/ShareX-${{ env.APP_VERSION }}-Steam-x64.zip
-            # Output/ShareX-${{ env.APP_VERSION }}-Steam-arm64.zip
-            Output/ShareX-${{ env.APP_VERSION }}-MicrosoftStore-x64.appx
-            Output/ShareX-${{ env.APP_VERSION }}-MicrosoftStore-arm64.appx
-            Output/ShareX-${{ env.APP_VERSION }}-MicrosoftStore-debug-x64.appx
-            Output/ShareX-${{ env.APP_VERSION }}-MicrosoftStore-debug-arm64.appx
-
-      - name: Release (Stable)
-        if: startsWith(github.ref, 'refs/tags/v')
-        uses: softprops/action-gh-release@v3
-        with:
-          repository: ${{ github.repository }}
-          token: ${{ github.token }}
-          tag_name: ${{ github.ref_name }}
-          name: ShareX ${{ env.APP_VERSION }}
-          body_path: ${{ env.RELEASE_BODY_PATH }}
-          draft: true
-          prerelease: true
-          files: |
-            Output/ShareX-${{ env.APP_VERSION }}-setup-x64.exe
-            # Output/ShareX-${{ env.APP_VERSION }}-setup-arm64.exe
-            Output/ShareX-${{ env.APP_VERSION }}-portable-x64.zip
-            # Output/ShareX-${{ env.APP_VERSION }}-portable-arm64.zip
+          if-no-files-found: error

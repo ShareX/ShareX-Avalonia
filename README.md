@@ -1,11 +1,11 @@
 <p align="center"><a href="https://getsharex.com"><img src="https://getsharex.com/img/ShareX_Banner.png" alt="ShareX Banner"/></a></p>
 <h3 align="center">Screen capture, file sharing and productivity tool</h3>
+
+> **ShareX-Avalonia is a standalone legacy archive.** Its Windows, Linux and macOS preview binaries are CI artifacts in this repository, not releases or updates for regular ShareX. No binaries are published to ShareX/DevBuilds.
 <br>
 <div align="center">
-  <a href="https://github.com/ShareX/ShareX/actions/workflows/build.yml"><img src="https://img.shields.io/github/actions/workflow/status/ShareX/ShareX/build.yml?branch=develop&label=Build&cacheSeconds=3600" alt="GitHub Workflow Status"/></a>
-  <a href="./LICENSE.txt"><img src="https://img.shields.io/github/license/ShareX/ShareX?label=License&color=brightgreen&cacheSeconds=3600" alt="License"/></a>
-  <a href="https://github.com/ShareX/ShareX/releases/latest"><img src="https://img.shields.io/github/v/release/ShareX/ShareX?label=Release&color=brightgreen&cacheSeconds=3600" alt="Release"/></a>
-  <a href="https://getsharex.com/downloads"><img src="https://img.shields.io/github/downloads/ShareX/ShareX/total?label=Downloads&cacheSeconds=3600" alt="Downloads"/></a>
+  <a href="https://github.com/ShareX/ShareX-Avalonia/actions/workflows/platform.yml"><img src="https://img.shields.io/github/actions/workflow/status/ShareX/ShareX-Avalonia/platform.yml?branch=develop&label=Build&cacheSeconds=3600" alt="GitHub Workflow Status"/></a>
+  <a href="./LICENSE.txt"><img src="https://img.shields.io/github/license/ShareX/ShareX-Avalonia?label=License&color=brightgreen&cacheSeconds=3600" alt="License"/></a>
   <a href="https://discord.gg/ShareX"><img src="https://img.shields.io/discord/194170124859736065?label=Discord&cacheSeconds=3600" alt="Discord"/></a>
   <a href="https://twitter.com/intent/follow?screen_name=ShareX"><img src="https://img.shields.io/twitter/follow/ShareX?cacheSeconds=3600" alt="Twitter"/></a>
 </div>
@@ -130,14 +130,35 @@ The workflow system is one of the main reasons ShareX is popular with power user
 
 ## Download ShareX
 
-ShareX is available from the official website, GitHub releases, Microsoft Store and Steam. You can install the regular setup version, use a portable version or try development builds if you want the newest changes before a stable release.
+For this archived Avalonia port, use the [Windows/Linux workflow artifacts](https://github.com/ShareX/ShareX-Avalonia/actions/workflows/platform.yml) or the [optional macOS workflow](https://github.com/ShareX/ShareX-Avalonia/actions/workflows/platform-macos.yml). The official website, Microsoft Store and Steam links below refer to the original ShareX project, not this archive.
 
-For the safest download options, use the official links below.
+## Windows, Linux and macOS
+
+ShareX-Avalonia’s `develop` branch makes ShareX run on Windows, Linux and macOS from one code base: .NET 11 and Avalonia, with each operating system behind a platform layer (`ShareX.Platform.Windows`, `.Linux`, `.MacOS`). Architecture, building and per-desktop notes are in [docs/cross-platform.md](docs/cross-platform.md); detailed progress is in [docs/cross-platform-roadmap.md](docs/cross-platform-roadmap.md).
+
+Progress as of 4 November 2026:
+
+| System | Status | Packaging |
+| --- | --- | --- |
+| Windows | Complete; behaves as ShareX v22. | Existing setup, portable, Store and Steam builds. |
+| Linux | Complete for X11, Hyprland, sway, GNOME and KDE (OCR with PaddleOCR, recording with FFmpeg, portals on Wayland). Verified end to end on Hyprland, X11 and KDE. | Self-contained `ShareX-<version>-linux-<arch>.tar.gz` with installer (`Scripts/install-linux.sh`). |
+| macOS 13+ (Apple silicon and Intel) | Feature complete (Vision OCR, Carbon hotkeys, Finder Quick Actions, Keychain, menu bar icon). Two rounds of testing on a real Mac; the round 2 findings are fixed in code and wait for a third round. | `ShareX.app` as `.zip` and `.dmg` (`Scripts/package-macos.sh`); Developer ID signing and notarization when the signing secrets are set. |
+
+Windows/Linux CI (`.github/workflows/platform.yml`) runs on PRs to and pushes to `develop`, or on manual dispatch. It builds the pinned fork packages without relying on macOS, tests and packages both systems and launches Linux packages. The independent manual macOS workflow (`.github/workflows/platform-macos.yml`) builds the native library, tests and packages Apple silicon and Intel. Both produce run artifacts only; neither publishes releases or writes to regular ShareX DevBuilds.
+
+What is left before a cross-platform release:
+
+1. The original upstream v22 updates were integrated on 4 November 2026 for v22.0.0, v22.1.0, the Photo Editor, the native Windows recorder and the video player; their Windows-only parts are behind platform services. Linux plays videos in the video player and trimmer through the distribution's GStreamer; macOS still previews frames with FFmpeg. Linux and macOS record with FFmpeg rather than the native recorder, and have no Photo Editor TIFF yet.
+2. Third round of macOS testing: [docs/20261008-macos-retest-round3-procedure.md](docs/20261008-macos-retest-round3-procedure.md).
+3. Apple Developer ID certificate and notarization key as repository secrets, so CI signs and notarizes `ShareX.app`.
+4. Desktop checks still open on Linux: sway and GNOME end-to-end flows (see the verification list in the roadmap).
+5. No new release is planned for this archive. If explicitly requested later, decide versioning, signing and release assets separately in this repository only.
 
 ## Links
 * Official website: https://getsharex.com
 * Downloads: https://getsharex.com/downloads
-* GitHub: https://github.com/ShareX/ShareX
+* ShareX-Avalonia source: https://github.com/ShareX/ShareX-Avalonia
+* Original ShareX project: https://github.com/ShareX/ShareX
 * Changelog: https://getsharex.com/changelog
 * Screenshots: https://getsharex.com/screenshots
 * Privacy policy: https://getsharex.com/privacy-policy
