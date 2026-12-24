@@ -130,7 +130,7 @@ The workflow system is one of the main reasons ShareX is popular with power user
 
 ## Download ShareX
 
-For this archived Avalonia port, use the [Cross-platform workflow artifacts](https://github.com/ShareX/ShareX-Avalonia/actions/workflows/platform.yml). The official website, Microsoft Store and Steam links below refer to the original ShareX project, not this archive.
+For this archived Avalonia port, use the [Windows/Linux workflow artifacts](https://github.com/ShareX/ShareX-Avalonia/actions/workflows/platform.yml) or the [optional macOS workflow](https://github.com/ShareX/ShareX-Avalonia/actions/workflows/platform-macos.yml). The official website, Microsoft Store and Steam links below refer to the original ShareX project, not this archive.
 
 ## Windows, Linux and macOS
 
@@ -144,7 +144,7 @@ Progress as of 4 November 2026:
 | Linux | Complete for X11, Hyprland, sway, GNOME and KDE (OCR with PaddleOCR, recording with FFmpeg, portals on Wayland). Verified end to end on Hyprland, X11 and KDE. | Self-contained `ShareX-<version>-linux-<arch>.tar.gz` with installer (`Scripts/install-linux.sh`). |
 | macOS 13+ (Apple silicon and Intel) | Feature complete (Vision OCR, Carbon hotkeys, Finder Quick Actions, Keychain, menu bar icon). Two rounds of testing on a real Mac; the round 2 findings are fixed in code and wait for a third round. | `ShareX.app` as `.zip` and `.dmg` (`Scripts/package-macos.sh`); Developer ID signing and notarization when the signing secrets are set. |
 
-CI (`.github/workflows/platform.yml`) runs on PRs to and pushes to `develop`, or on manual dispatch. It builds pinned Avalonia packages once, tests all three systems, packages Windows, Linux and macOS and launches the Linux and macOS applications. Packages are run artifacts only; it does not publish releases or write to the regular ShareX DevBuilds repository.
+Windows/Linux CI (`.github/workflows/platform.yml`) runs on PRs to and pushes to `develop`, or on manual dispatch. It builds the pinned fork packages without relying on macOS, tests and packages both systems and launches Linux packages. The independent manual macOS workflow (`.github/workflows/platform-macos.yml`) builds the native library, tests and packages Apple silicon and Intel. Both produce run artifacts only; neither publishes releases or writes to regular ShareX DevBuilds.
 
 What is left before a cross-platform release:
 
