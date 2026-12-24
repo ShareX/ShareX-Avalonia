@@ -39,7 +39,10 @@ namespace ShareX.HelpersLib
         public const string DocsKeybinds = Docs + "/keybinds";
         public const string DocsScrollingScreenshot = Docs + "/scrolling-screenshot";
 
-        public const string GitHub = "https://github.com/ShareX/ShareX";
+        public const string GitHubOwner = "ShareX";
+        public const string GitHubRepository = "ShareX-Avalonia";
+        public const string GitHub = "https://github.com/" + GitHubOwner + "/" + GitHubRepository;
+        public const string GitHubActions = GitHub + "/actions";
         public const string GitHubIssues = GitHub + "/issues?q=is%3Aissue";
         public const string Jaex = "https://github.com/Jaex";
         public const string McoreD = "https://github.com/McoreD";
