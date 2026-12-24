@@ -98,7 +98,7 @@ On McoreD's machine the forks are cloned next to this repository (`../Avalonia`,
 
 - `dotnet build ShareX.sln -c Release -p:Platform=x64` passes and every test project passes.
 - Shared projects treat CA1416 as an error. Never suppress it with `#pragma`, `[SuppressMessage]` or `NoWarn` in shared code.
-- The `Cross-platform` workflow builds, tests and packages Windows, Linux and macOS and launches the packaged Linux and macOS applications. It runs on PRs to and pushes to `develop` and can also be started by hand. It produces run artifacts only; publishing releases requires a separate decision. Keep it green.
+- The Windows and Linux workflow (`platform.yml`) runs on PRs to and pushes to `develop` and can also be started by hand. It builds, tests and packages both platforms and launches the Linux packages. macOS has an independent, optional manual workflow (`platform-macos.yml`) with the native library, tests and signed/ad hoc packaging when configured; runner capacity must not block Windows and Linux. Both produce artifacts only; never automatically publish releases.
 - The Windows application keeps opening and running from Visual Studio without extra steps.
 
 ## Other rules
