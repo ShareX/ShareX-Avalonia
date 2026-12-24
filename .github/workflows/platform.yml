@@ -1,9 +1,13 @@
 name: Cross-platform
 
-# Runs only when started by hand (Actions tab, or `gh workflow run platform.yml --ref cross-platform`), for example through the
-# publish-release skill. It tests on all three systems, packages Linux and macOS, and keeps the packages as run artifacts.
-# Nothing is published as a GitHub release: ShareX's update checker reads this repository's releases.
+# The CI entry point for ShareX-Avalonia: test the integration PR and develop, or run manually
+# (`gh workflow run platform.yml --ref develop`). Builds for all three systems are run artifacts only.
+# No automatic GitHub releases or writes to the regular ShareX DevBuilds repository.
 on:
+  pull_request:
+    branches: [develop]
+  push:
+    branches: [develop]
   workflow_dispatch:
 
 permissions:
@@ -140,6 +144,10 @@ jobs:
           path: avalonia-nuget/*.nupkg
           if-no-files-found: error
 
+  windows-build:
+    needs: avalonia-packages
+    uses: ./.github/workflows/build.yml
+
   test:
     needs: avalonia-packages
     name: Test (${{ matrix.os }})
@@ -225,7 +233,7 @@ jobs:
     name: macOS app (${{ matrix.arch }})
     runs-on: ${{ matrix.runner }}
     env:
-      HAS_SIGNING_CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE != '' }}
+      HAS_SIGNING_CERTIFICATE: ${{ github.event_name == 'workflow_dispatch' && secrets.MACOS_CERTIFICATE != '' }}
       # How long to wait for Apple's verdict on the notarization submission. The review of a new
       # Developer ID team's first submissions can take hours, and the wait costs nothing: the job
       # is idle either way, and without the verdict the build ships signed but unstapled, which
@@ -342,7 +350,7 @@ jobs:
     name: Linux packages (${{ matrix.arch }})
     runs-on: ${{ matrix.runner }}
     env:
-      HAS_LINUX_GPG_KEY: ${{ secrets.LINUX_GPG_KEY != '' }}
+      HAS_LINUX_GPG_KEY: ${{ github.event_name == 'workflow_dispatch' && secrets.LINUX_GPG_KEY != '' }}
 
     strategy:
       fail-fast: false
@@ -430,8 +438,8 @@ jobs:
           # The runner has no FUSE for appimagetool's own AppImage.
           APPIMAGE_EXTRACT_AND_RUN: 1
           SHAREX_PRERELEASE: dev${{ github.run_number }}
-          LINUX_GPG_PASSPHRASE: ${{ secrets.LINUX_GPG_PASSPHRASE }}
-          LINUX_GPG_KEY_ID: ${{ secrets.LINUX_GPG_KEY_ID }}
+          LINUX_GPG_PASSPHRASE: ${{ github.event_name == 'workflow_dispatch' && secrets.LINUX_GPG_PASSPHRASE || '' }}
+          LINUX_GPG_KEY_ID: ${{ github.event_name == 'workflow_dispatch' && secrets.LINUX_GPG_KEY_ID || '' }}
         run: |
           Scripts/install-linux.sh --package "$RUNNER_TEMP/package"
           Scripts/package-linux.sh "$RUNNER_TEMP/package/ShareX-$SHAREX_VERSION-linux-${{ matrix.arch }}.tar.gz" "$RUNNER_TEMP/package"
