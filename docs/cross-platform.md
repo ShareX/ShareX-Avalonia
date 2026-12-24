@@ -1,6 +1,6 @@
 # Cross-platform architecture
 
-ShareX moves operating system specific code behind a platform abstraction layer so the same application runs on Windows, macOS and Linux. Requirements are tracked in [#8867](https://github.com/ShareX/ShareX/issues/8867). Work happens on `cross-platform` (called `cross-platform-v2` until 2026-11-04); progress is in [cross-platform-roadmap.md](cross-platform-roadmap.md), and why things are done this way is in [cross-platform-learnings.md](cross-platform-learnings.md).
+ShareX moves operating system specific code behind a platform abstraction layer so the same application runs on Windows, macOS and Linux. Requirements are tracked in [#8867](https://github.com/ShareX/ShareX/issues/8867). Work happens on `develop` in ShareX/ShareX-Avalonia, integrating the former `cross-platform` history (called `cross-platform-v2` until 2026-11-04); progress is in [cross-platform-roadmap.md](cross-platform-roadmap.md), and why things are done this way is in [cross-platform-learnings.md](cross-platform-learnings.md).
 
 This document describes the **target** architecture. At the branch point (`develop` `fd61635f2`) WinForms and GDI+ are already gone, the platform projects are not on this branch yet (task M1), and the libraries still target `net11.0-windows`. The migration debt list in [AGENTS.md](../AGENTS.md) tracks the gap.
 
@@ -81,9 +81,9 @@ On sway, GNOME and KDE scrolling capture is reported unsupported with the Waylan
 
 ## Linux package
 
-`Scripts/install-linux.sh` builds and installs ShareX for the current user under `~/.local` (no root). `Scripts/install-linux.sh --package DIR` makes a self-contained `ShareX-<version>-linux-x64.tar.gz` (or `-arm64`); users extract it and run `./install.sh`, which needs neither the .NET SDK nor root, and `./install.sh --uninstall` removes it while keeping settings and screenshots. Flatpak is deferred: its sandbox blocks the compositor IPC, X11 window access and grim that capture relies on. The `Linux` workflow builds, tests, packages and runs the installed application headless on every push.
+`Scripts/install-linux.sh` builds and installs ShareX for the current user under `~/.local` (no root). `Scripts/install-linux.sh --package DIR` makes a self-contained `ShareX-<version>-linux-x64.tar.gz` (or `-arm64`); users extract it and run `./install.sh`, which needs neither the .NET SDK nor root, and `./install.sh --uninstall` removes it while keeping settings and screenshots. Flatpak is deferred: its sandbox blocks the compositor IPC, X11 window access and grim that capture relies on. The Cross-platform workflow builds, tests, packages and runs the installed application headless on PRs to and pushes to `develop`, or on manual dispatch.
 
-On Fedora (including Fedora 44 with RPM 6.0), install the `.rpm` with `sudo dnf install ./ShareX-*.rpm`, or import `RPM-GPG-KEY-ShareX.asc` (`sudo rpmkeys --import RPM-GPG-KEY-ShareX.asc`) before `sudo rpm -i` when the package is signed; unsigned local/CI `.rpm` packages require `sudo rpm -i --nosignature` under RPM 6.0. `Scripts/package-linux.sh` and the Cross-platform workflow sign `.rpm` packages with SHA-256 OpenPGP via `nfpm` and publish `RPM-GPG-KEY-ShareX.asc` when the repository has these secrets:
+On Fedora (including Fedora 44 with RPM 6.0), install the `.rpm` with `sudo dnf install ./ShareX-*.rpm`, or import `RPM-GPG-KEY-ShareX.asc` (`sudo rpmkeys --import RPM-GPG-KEY-ShareX.asc`) before `sudo rpm -i` when the package is signed; unsigned local/CI `.rpm` packages require `sudo rpm -i --nosignature` under RPM 6.0. `Scripts/package-linux.sh` and manually dispatched Cross-platform workflows can sign `.rpm` packages with SHA-256 OpenPGP via `nfpm` and publish `RPM-GPG-KEY-ShareX.asc` when the repository has these secrets:
 
 | Variable / Secret | Value |
 | --- | --- |
@@ -101,7 +101,7 @@ On Fedora (including Fedora 44 with RPM 6.0), install the `.rpm` with `sudo dnf 
 | `MACOS_NOTARY_PROFILE` | a `xcrun notarytool store-credentials` profile, or instead: |
 | `MACOS_NOTARY_KEY`, `MACOS_NOTARY_KEY_ID`, `MACOS_NOTARY_ISSUER` | an App Store Connect API key (.p8 path), its key id and issuer id |
 
-The Cross-platform workflow packages and starts the app for arm64 (`macos-latest`) and x64 (`macos-15-intel`) on every push and uploads both files. It signs and notarizes when the repository has the secrets `MACOS_CERTIFICATE` (the Developer ID Application certificate and key exported as .p12, base64), `MACOS_CERTIFICATE_PASSWORD`, `MACOS_SIGN_IDENTITY`, `MACOS_NOTARY_KEY` (the .p8, base64), `MACOS_NOTARY_KEY_ID` and `MACOS_NOTARY_ISSUER`, and then checks the result with `spctl`. Release the `.dmg` files: the update checker on macOS looks for `macos-arm64.dmg` or `macos-x64.dmg` in the release and opens its download link.
+The Cross-platform workflow packages and starts the app for arm64 (`macos-latest`) and x64 (`macos-15-intel`) on PRs to and pushes to `develop`, or on manual dispatch, and uploads both files. It signs and notarizes on manual dispatch when the repository has the secrets `MACOS_CERTIFICATE` (the Developer ID Application certificate and key exported as .p12, base64), `MACOS_CERTIFICATE_PASSWORD`, `MACOS_SIGN_IDENTITY`, `MACOS_NOTARY_KEY` (the .p8, base64), `MACOS_NOTARY_KEY_ID` and `MACOS_NOTARY_ISSUER`, and then checks the result with `spctl`. Release the `.dmg` files: the update checker on macOS looks for `macos-arm64.dmg` or `macos-x64.dmg` in the release and opens its download link.
 
 ## Building
 
