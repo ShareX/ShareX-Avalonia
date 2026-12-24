@@ -41,7 +41,7 @@ namespace ShareX
 
         public override GitHubUpdateChecker CreateUpdateChecker()
         {
-            return new GitHubUpdateChecker("ShareX", "ShareX")
+            return new GitHubUpdateChecker(Links.GitHubOwner, Links.GitHubRepository)
             {
                 IsPortable = OpensReleasePage,
                 PackageSuffix = PackageSuffix,
